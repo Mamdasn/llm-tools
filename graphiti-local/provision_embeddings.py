@@ -31,15 +31,15 @@ def uses_ollama(section: dict) -> bool:
 def prepare_config(config: dict) -> bool:
     changed = False
     llm = config['llm']
-    if uses_ollama(llm):
-        if llm.get('model') != 'qwen3.5:9b' or llm.get('small_model', 'qwen3.5:9b') != 'qwen3.5:9b':
-            raise ValueError('Custom Ollama LLM: set llm.provider to codex and select llm.model first.')
+    if llm.get('provider', '').lower() not in ('codex', 'claude'):
+        if not uses_ollama(llm) or llm.get('model') != 'qwen3.5:9b' or llm.get('small_model', 'qwen3.5:9b') != 'qwen3.5:9b':
+            raise ValueError('Set llm.provider to codex or claude and choose a compatible llm.model.')
         config['llm'] = dict(provider='codex', model='gpt-6.1-sol', max_tokens=llm.get('max_tokens', 8192))
         changed = True
     embedder = config['embedder']
     if uses_ollama(embedder):
         if embedder.get('model') != 'nomic-embed-text' or embedder.get('dimensions') != 768:
-            raise ValueError('Custom Ollama embeddings: configure a compatible llama_cpp GGUF first.')
+            raise ValueError('Configure a compatible llama_cpp GGUF for custom embeddings first.')
         config['embedder'] = dict(provider='llama_cpp', model='nomic-embed-text', dimensions=768)
         changed = True
     return changed

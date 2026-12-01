@@ -13,7 +13,7 @@ case "$target" in
 Usage: bash install.sh <graphify|context-mode|graphiti|autostart|playwright|all>
 
 graphify      Install uv, Python, and the pinned Graphify runtime and adapter.
-context-mode  Install Node, Context Mode 1.0.169, and the Codex overlay.
+context-mode  Install Node, Context Mode, and its Codex plugin.
 graphiti      Install Graphiti, local embeddings, FalkorDB, and the startup bridge.
 autostart     Alias for graphiti; includes the canonical Bash entry point.
 playwright    Install Playwright CLI and its global Codex skill.
@@ -26,7 +26,7 @@ Does not edit your global Codex configuration.
 
 Optional environment variables:
   GRAPHIFY_CODEX_HOME  Adapter destination (default: ~/.local/share/graphify-codex)
-  CONTEXT_MODE_ROOT    Existing package (default: ~/.local/share/codex-context-mode/plugins/context-mode)
+  CONTEXT_MODE_ROOT    Existing package (default: ~/.local/share/codex-context-mode/plugins/context-mode-<version>)
   GRAPHITI_ROOT       Existing checkout (default: ~/local-memory/graphiti)
   GRAPHITI_LOCAL_HOME  Launcher destination (default: ~/.local/share/graphiti-local)
   CODEX_HOME          Codex directory for Playwright skills (default: ~/.codex)
@@ -34,12 +34,10 @@ Optional environment variables:
   GRAPHITI_MCP_PYTHON   Existing Graphiti Python runtime (default: $GRAPHITI_ROOT/mcp_server/.venv/bin/python)
   GRAPHITI_START_SCRIPT  Existing launcher (default: $GRAPHITI_LOCAL_HOME/start-local.sh)
 
-Graphiti uses your existing Codex CLI ChatGPT login for inference and reranking.
-Install Codex CLI and run codex login first. New configurations download only
-nomic-embed-text for local embeddings; Codex inference still uses hosted models.
-Ollama is not installed or started. Standard older configurations are backed up
-and migrated; custom providers are preserved. Linux user units are generated;
-macOS Codex invokes the same mcp.sh script. See codex-mcp-autostart/README.md.
+Graphiti uses Codex CLI or Claude Code for inference and reranking.
+Sign in with codex login (default) or claude auth login before starting Graphiti.
+To select Claude Code, set llm.provider to claude and llm.model to sonnet.
+See codex-mcp-autostart/README.md for startup and Linux user services.
 HELP
     exit 0
     ;;
@@ -50,7 +48,7 @@ esac
 source "$source_dir/scripts/dependencies.sh"
 ensure_base
 graphify_dir="${GRAPHIFY_CODEX_HOME:-$HOME/.local/share/graphify-codex}"
-context_dir="${CONTEXT_MODE_ROOT:-$HOME/.local/share/codex-context-mode/plugins/context-mode}"
+context_dir="${CONTEXT_MODE_ROOT:-$HOME/.local/share/codex-context-mode/plugins/context-mode-$context_version}"
 graphiti_root="${GRAPHITI_ROOT:-$HOME/local-memory/graphiti}"
 graphiti_dir="${GRAPHITI_LOCAL_HOME:-$HOME/.local/share/graphiti-local}"
 
@@ -66,22 +64,7 @@ fi
 if [[ "$target" == context-mode || "$target" == all ]]; then
   ensure_node
   ensure_context_mode
-  python3 - "$context_dir" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-root = Path(sys.argv[1])
-required = ["package.json", "server.bundle.mjs"] + [
-    f"hooks/codex/{name}.mjs"
-    for name in ["pretooluse", "posttooluse", "sessionstart", "precompact", "userpromptsubmit", "stop"]
-]
-if not all((root / name).is_file() for name in required):
-    sys.exit("Set CONTEXT_MODE_ROOT to an installed Context Mode package with Codex hooks.")
-if json.loads((root / "package.json").read_text())["version"] != "1.0.169":
-    sys.exit("This overlay requires Context Mode 1.0.169; review compatibility before using another version.")
-PY
-  check_sqlite "$context_dir"
+  check_context_mode "$context_dir"
 fi
 if [[ "$target" == graphiti || "$target" == all ]]; then
   ensure_docker
@@ -108,10 +91,8 @@ if [[ "$target" == context-mode || "$target" == all ]]; then
   if [[ -e "$context_dir/.codex-plugin" ]]; then
     backup="$context_dir/.codex-plugin.backup.$(date +%Y%m%d%H%M%S).$$"
     cp -R "$context_dir/.codex-plugin" "$backup"
-    printf 'Overlay backup: %s\n' "$backup"
+    printf 'Plugin backup: %s\n' "$backup"
   fi
-  mkdir -p "$context_dir/.codex-plugin"
-  cp "$source_dir/context-mode-codex/.codex-plugin/"* "$context_dir/.codex-plugin/"
   python3 - "$context_dir" "$(command -v node)" <<'PY'
 import json
 import shlex
@@ -120,20 +101,21 @@ from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
 node = str(Path(sys.argv[2]).absolute())
-overlay = root / ".codex-plugin"
-hooks = json.loads((overlay / "hooks.json").read_text())
+plugin = root / ".codex-plugin"
+hooks = json.loads((plugin / "hooks.json").read_text())
 for entries in hooks["hooks"].values():
     for entry in entries:
         for hook in entry["hooks"]:
-            hook["command"] = hook["command"].replace('"node"', shlex.quote(node), 1)
-(overlay / "hooks.json").write_text(json.dumps(hooks, indent=2) + "\n")
-mcp = json.loads((overlay / "mcp.json").read_text())
-mcp["mcpServers"]["context-mode"]["command"] = node
-(overlay / "mcp.json").write_text(json.dumps(mcp, indent=2) + "\n")
+            if hook["command"].startswith("node "):
+                hook["command"] = shlex.quote(node) + hook["command"][4:]
+(plugin / "hooks.json").write_text(json.dumps(hooks, indent=2) + "\n")
+mcp = json.loads((plugin / "mcp.json").read_text())
+mcp["mcpServers"]["context-mode"].update(command=node, cwd=str(root))
+(plugin / "mcp.json").write_text(json.dumps(mcp, indent=2) + "\n")
 config = '[mcp_servers.context-mode]\ncommand = ' + json.dumps(node)
-config += '\nargs = ' + json.dumps([str(overlay / "run.mjs"), "server"]) + '\n'
-(overlay / "codex.toml").write_text(config)
-print(f"Codex configuration: {overlay / 'codex.toml'}")
+config += '\nargs = ' + json.dumps([str(root / "server.mjs"), "--agent", "codex"]) + '\n'
+(plugin / "codex.toml").write_text(config)
+print(f"Codex configuration: {plugin / 'codex.toml'}")
 print("Register the package as a Codex plugin for hooks and skills, OR use the standalone MCP snippet.")
 PY
 fi

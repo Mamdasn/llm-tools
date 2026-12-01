@@ -2,6 +2,8 @@
 # Sourced by install.sh. Installation is explicit; normal MCP startup never
 # downloads packages or models.
 
+context_version=2.2.4
+
 die() { printf '%s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -64,13 +66,14 @@ ensure_uv() {
 }
 
 ensure_node() {
-  if have node && have npm && node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22 || a===22 && b>=5 ? 0 : 1)'; then
+  local minimum='const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 24 || (major === 24 && minor >= 15) ? 0 : 1)'
+  if have node && have npm && node -e "$minimum"; then
     return
   fi
   # An isolated official Node distribution avoids replacing the user's Node.
-  node_dir="${LLM_TOOLS_NODE_HOME:-$HOME/.local/share/llm-tools/node}"
+  local node_dir="${LLM_TOOLS_NODE_HOME:-$HOME/.local/share/llm-tools/node-26}"
   if [[ -x "$node_dir/bin/node" && -x "$node_dir/bin/npm" ]] && \
-    "$node_dir/bin/node" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22 || a===22 && b>=5 ? 0 : 1)'; then
+    "$node_dir/bin/node" -e "$minimum"; then
     export PATH="$node_dir/bin:$PATH"
     return
   fi
@@ -84,38 +87,29 @@ ensure_context_mode() (
   mkdir -p "$(dirname -- "$context_dir")"
   context_tmp="$(mktemp -d "$(dirname -- "$context_dir")/.context-mode.XXXXXX")"
   trap 'rm -rf "$context_tmp"' EXIT
-  # npm verifies registry integrity. Install into staging and publish only once
-  # native dependencies are ready; leave an existing package entirely alone.
-  npm pack context-mode@1.0.169 --ignore-scripts --silent --pack-destination "$context_tmp"
+  npm pack "context-mode@$context_version" --ignore-scripts --silent --pack-destination "$context_tmp"
   mkdir "$context_tmp/package"
-  tar -xzf "$context_tmp/context-mode-1.0.169.tgz" -C "$context_tmp/package" --strip-components=1
-  npm install --prefix "$context_tmp/package" --omit=dev --ignore-scripts --no-audit --no-fund
-  # npm 12 requires explicit approval even for a named rebuild. Approve only
-  # this installed version in our new staging package, never global policy.
-  python3 - "$context_tmp/package" <<'PY'
-import json, sys
-from pathlib import Path
-root = Path(sys.argv[1])
-path = root / 'package.json'
-package = json.loads(path.read_text())
-version = json.loads((root / 'node_modules/better-sqlite3/package.json').read_text())['version']
-package['allowScripts'] = {'better-sqlite3@' + version: True}
-path.write_text(json.dumps(package, indent=2) + '\n')
-PY
-  if ! npm rebuild --prefix "$context_tmp/package" better-sqlite3; then
-    if [[ "$(uname -s)" == Linux ]]; then
-      if have apt-get; then linux_packages build-essential; else linux_packages gcc-c++ make; fi
-    else
-      xcode-select -p >/dev/null 2>&1 || die 'Install Apple Command Line Tools with xcode-select --install, then rerun.'
-    fi
-    npm rebuild --prefix "$context_tmp/package" better-sqlite3
-  fi
-  check_sqlite "$context_tmp/package"
+  tar -xzf "$context_tmp/context-mode-$context_version.tgz" -C "$context_tmp/package" --strip-components=1
+  check_context_mode "$context_tmp/package"
   mv "$context_tmp/package" "$context_dir"
 )
 
-check_sqlite() {
-  node -e 'const D=require(require("node:path").resolve(process.argv[1],"node_modules/better-sqlite3")); const db=new D(":memory:"); db.prepare("select 1").get(); db.close()' "$1"
+check_context_mode() {
+  python3 - "$1" "$context_version" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+version = sys.argv[2]
+required = ('package.json', 'server.mjs', 'hook.mjs', '.codex-plugin/plugin.json',
+            '.codex-plugin/hooks.json', '.codex-plugin/mcp.json')
+if not all((root / name).is_file() for name in required):
+    sys.exit('Set CONTEXT_MODE_ROOT to an installed Context Mode package with Codex hooks.')
+if json.loads((root / 'package.json').read_text())['version'] != version:
+    sys.exit(f'This installer requires Context Mode {version}. Unset CONTEXT_MODE_ROOT to install it.')
+PY
+  node --no-warnings -e 'const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync(":memory:"); db.exec("CREATE VIRTUAL TABLE smoke USING fts5(body)"); db.close()'
 }
 
 ensure_docker() {
@@ -143,7 +137,7 @@ ensure_graphiti_checkout() (
     checkout_tmp="$(mktemp -d "$(dirname -- "$graphiti_root")/.graphiti.XXXXXX")"
     trap 'rm -rf "$checkout_tmp"' EXIT
     git clone --no-checkout https://github.com/getzep/graphiti.git "$checkout_tmp/repo"
-    git -C "$checkout_tmp/repo" checkout --detach "${GRAPHITI_REVISION:-dd3fd6ca7671c90b299fe8e8867a9f8439eafbeb}"
+    git -C "$checkout_tmp/repo" checkout --detach "${GRAPHITI_REVISION:-231ebdcf6409c7e9bcf57bea328108cd64297777}"
     mv "$checkout_tmp/repo" "$graphiti_root"
   fi
   [[ -f "$graphiti_root/mcp_server/main.py" ]] || die "GRAPHITI_ROOT is not a Graphiti checkout: $graphiti_root"
@@ -156,7 +150,7 @@ ensure_graphiti_embedder() {
   if [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]]; then
     uv pip install --python "$python" --only-binary llama-cpp-python \
       --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/metal \
-      llama-cpp-python==0.3.16
+      llama-cpp-python==0.3.38
   else
     # Build the pinned CPU runtime when no matching Apple Silicon wheel exists.
     if [[ "$(uname -s)" == Linux ]]; then
@@ -167,7 +161,7 @@ ensure_graphiti_embedder() {
       xcode-select -p >/dev/null 2>&1 || die 'Install Apple Command Line Tools with xcode-select --install, then rerun.'
       if ! have cmake; then ensure_brew; brew install cmake; fi
     fi
-    CMAKE_ARGS="${CMAKE_ARGS:--DGGML_METAL=OFF}" uv pip install --python "$python" llama-cpp-python==0.3.16
+    CMAKE_ARGS="${CMAKE_ARGS:--DGGML_METAL=OFF}" uv pip install --python "$python" llama-cpp-python==0.3.38
   fi
 }
 
@@ -180,7 +174,7 @@ provision_graphiti_data() {
   if ! docker container inspect "$database_container" >/dev/null 2>&1; then
     docker run -d --name "$database_container" --restart unless-stopped \
       -p 127.0.0.1:6379:6379 -v "${GRAPHITI_DB_VOLUME:-graphiti-memory}:/data" \
-      "${FALKORDB_IMAGE:-falkordb/falkordb:v4.22.1}"
+      "${FALKORDB_IMAGE:-falkordb/falkordb:6.2.1}"
   else
     docker start "$database_container" >/dev/null
   fi

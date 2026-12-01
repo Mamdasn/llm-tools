@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "context-mode": {
-      "command": "node",
-      "args": ["${PLUGIN_ROOT}/.codex-plugin/run.mjs", "server"],
-      "env": { "CONTEXT_MODE_PLATFORM": "codex" }
-    }
-  }
-}

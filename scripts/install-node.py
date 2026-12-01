@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install an isolated Node 24 binary with its published SHA-256 checksum."""
+"""Install an isolated Node 26 LTS binary with its published SHA-256 checksum."""
 import hashlib
 from pathlib import Path
 import platform
@@ -13,7 +13,7 @@ import urllib.request
 def install(destination):
     system = {"Darwin": "darwin", "Linux": "linux"}[platform.system()]
     arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x64", "AMD64": "x64"}[platform.machine()]
-    base = "https://nodejs.org/dist/latest-v24.x/"
+    base = "https://nodejs.org/dist/latest-v26.x/"
     with urllib.request.urlopen(base + "SHASUMS256.txt", timeout=60) as response:
         entries = [line.split() for line in response.read().decode().splitlines()]
     checksum, filename = next(row for row in entries if row[1].endswith(f"-{system}-{arch}.tar.gz"))

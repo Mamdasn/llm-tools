@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-npm install -g @playwright/cli@0.1.22
+npm install -g @playwright/cli@0.1.25
 skill_source="$(npm root -g)/@playwright/cli/skills/playwright-cli"
 skill_target="${CODEX_HOME:-$HOME/.codex}/skills/playwright-cli"
 [[ -f "$skill_source/SKILL.md" ]] || { printf 'Installed package is missing the Playwright CLI skill.\n' >&2; exit 1; }

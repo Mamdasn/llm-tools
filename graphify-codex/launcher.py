@@ -143,36 +143,26 @@ async def serve(root: Path | None) -> None:
     cache = cache_directory(root) if root is not None else None
     if cache is not None:
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-    server = Server(
-        "graphify-code-only",
-        instructions=(
-            f"Local code-only Graphify index for {root}. "
-            "Graphs are created and refreshed automatically outside the repository. "
-            "Use graphify_status to check first-build progress. Graph tools are scoped "
-            "to this checkout; verify results against source files. No model-based "
-            "extraction is configured."
-        ),
-    )
     upstream = None
     graph_tools: list[types.Tool] = []
 
-    @server.list_tools()
-    async def list_tools() -> list[types.Tool]:
-        return [
+    async def list_tools(ctx, params) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[
             types.Tool(
                 name="graphify_status",
                 description="Check this checkout's code-only graph, cache location and watcher status.",
-                inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
-                annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                annotations=types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
             ),
             *graph_tools,
-        ]
+        ])
 
-    @server.call_tool()
-    async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
+    async def call_tool(ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
+        name = params.name
+        arguments = params.arguments or {}
         if root is None or cache is None:
             return types.CallToolResult(
-                isError=True,
+                is_error=True,
                 content=[types.TextContent(type="text", text=(
                     "No Git checkout was detected in the MCP working directory. "
                     "Open a repository chat, or launch this server with --repo /absolute/path."
@@ -193,7 +183,7 @@ async def serve(root: Path | None) -> None:
             raise ValueError(f"Unsupported tool: {name}")
         if not (cache / "graph.json").is_file():
             return types.CallToolResult(
-                isError=True,
+                is_error=True,
                 content=[types.TextContent(type="text", text=(
                     "The initial code-only graph is not ready. Call graphify_status "
                     "for progress and the build log, then retry when it is watching."
@@ -203,6 +193,19 @@ async def serve(root: Path | None) -> None:
             raise ValueError("Graph queries are bound to this chat's checkout; project_path is unsupported.")
         assert upstream is not None
         return await upstream.call_tool(name=name, arguments=arguments)
+
+    server = Server(
+        "graphify-code-only",
+        instructions=(
+            f"Local code-only Graphify index for {root}. "
+            "Graphs are created and refreshed automatically outside the repository. "
+            "Use graphify_status to check first-build progress. Graph tools are scoped "
+            "to this checkout; verify results against source files. No model-based "
+            "extraction is configured."
+        ),
+        on_list_tools=list_tools,
+        on_call_tool=call_tool,
+    )
 
     async with contextlib.AsyncExitStack() as stack:
         maintenance = None
@@ -222,9 +225,9 @@ async def serve(root: Path | None) -> None:
             for tool in available.tools:
                 if tool.name in GRAPH_TOOLS:
                     bound = tool.model_copy(deep=True)
-                    bound.inputSchema.get("properties", {}).pop("project_path", None)
-                    bound.inputSchema["additionalProperties"] = False
-                    bound.annotations = types.ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+                    bound.input_schema.get("properties", {}).pop("project_path", None)
+                    bound.input_schema["additionalProperties"] = False
+                    bound.annotations = types.ToolAnnotations(read_only_hint=True, open_world_hint=False)
                     graph_tools.append(bound)
             if {tool.name for tool in graph_tools} != GRAPH_TOOLS:
                 raise RuntimeError("Graphify's tool interface changed; review the integration before use.")
