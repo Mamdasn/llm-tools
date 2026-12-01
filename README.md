@@ -8,7 +8,6 @@ Browser automation, code navigation, searchable context, and persistent memory f
 | Graphify | 0.9.124 | Explore code structure and dependencies |
 | Context Mode | 2.2.4 | Process large outputs and search captured chat history |
 | Graphiti MCP | 1.1.5 | Remember preferences and decisions across chats |
-| Karpathy Guidelines | — | Keep coding changes small and verifiable ([install separately](https://github.com/multica-ai/andrej-karpathy-skills)) |
 
 ## Install
 
