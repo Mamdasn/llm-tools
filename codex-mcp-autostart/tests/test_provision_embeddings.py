@@ -52,6 +52,14 @@ class EmbeddingProvisionTests(unittest.TestCase):
             provisioner.provision(self.config, self.root / 'runtime')
         self.assertEqual(yaml.safe_load(self.config.read_text())['llm']['provider'], 'codex')
 
+    def test_claude_is_preserved_and_other_providers_are_rejected(self):
+        self.raw['llm'] = {'provider': 'claude', 'model': 'sonnet'}
+        self.assertTrue(provisioner.prepare_config(self.raw))
+        self.assertEqual(self.raw['llm'], {'provider': 'claude', 'model': 'sonnet'})
+        self.raw['llm'] = {'provider': 'openai', 'model': 'custom'}
+        with self.assertRaisesRegex(ValueError, 'Set llm.provider to codex or claude'):
+            provisioner.prepare_config(self.raw)
+
     def test_failed_model_setup_leaves_config_and_backups_untouched(self):
         before = self.config.read_bytes()
         with patch.object(provisioner, 'ensure_model', side_effect=OSError('download failed')):
@@ -64,7 +72,7 @@ class EmbeddingProvisionTests(unittest.TestCase):
         self.raw['embedder']['model'] = 'custom-embedding'
         self.config.write_text(json.dumps(self.raw))
         before = self.config.read_bytes()
-        with self.assertRaisesRegex(ValueError, 'Custom Ollama embeddings'):
+        with self.assertRaisesRegex(ValueError, 'custom embeddings'):
             provisioner.provision(self.config, self.root / 'runtime')
         self.assertEqual(self.config.read_bytes(), before)
 

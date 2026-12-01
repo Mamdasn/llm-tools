@@ -71,18 +71,22 @@ process identity, and `codex-graphiti-server.log`. Concurrent clients share the
 lock. An already healthy backend is reused without running its startup script.
 The bridge forwards the original MCP identity, tools, requests and responses.
 
-The default Graphiti YAML uses Codex for extraction/reranking, an in-process
-Nomic GGUF embedder, and FalkorDB. Ollama is not a startup dependency. Reinstalling
-with `bash install.sh graphiti` migrates standard older configurations after
-backing them up. It preserves database settings, volumes, and memories.
+The Graphiti YAML selects Codex CLI (`llm.provider: codex`) or Claude Code
+(`llm.provider: claude`) for extraction and reranking. Set a compatible
+`llm.model` and restart the backend after editing the YAML. On Linux with the
+user service enabled, run `systemctl --user restart codex-graphiti.service`.
+For a manually started backend, stop its existing process, then run
+`mcp.sh graphiti start` or reconnect Codex. The launcher uses Nomic GGUF for
+embeddings by default and stores memory in FalkorDB.
 
-The installer does not change unrelated OS login services. If Ollama was separately
-enabled at macOS login, disable its Login Item in System Settings. Its background
-helper can also be disabled with `launchctl disable gui/$(id -u)/com.ollama.ollama`.
+Reinstalling with `bash install.sh graphiti` backs up and migrates the previous
+default configuration. Set one of the two supported inference providers in a
+custom configuration before reinstalling. Database settings, volumes, and
+memories are preserved.
 
-If using remote providers or another database, provision those
-separately and run the adapter-only installer with `GRAPHITI_START_SCRIPT` and
-`GRAPHITI_MCP_PYTHON`. Set the health and MCP URLs in `settings.json` to match.
+For a different database, provision it separately and run the adapter-only
+installer with `GRAPHITI_START_SCRIPT` and `GRAPHITI_MCP_PYTHON`. Set the health
+and MCP URLs in `settings.json` to match.
 
 To stop Codex from starting Graphiti, restore its HTTP-only configuration:
 

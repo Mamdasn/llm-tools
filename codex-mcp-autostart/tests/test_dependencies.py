@@ -63,6 +63,7 @@ class DependencyTests(unittest.TestCase):
         calls = self.log.read_text()
         self.assertIn("-p 127.0.0.1:6379:6379", calls)
         self.assertIn("graphiti-memory:/data", calls)
+        self.assertIn("falkordb/falkordb:6.2.1", calls)
         self.assertNotIn("ollama", calls)
 
     def test_missing_custom_model_stops_before_database_start(self):
@@ -104,7 +105,7 @@ class DependencyTests(unittest.TestCase):
 
     def test_existing_private_node_is_reused_when_global_node_is_old(self):
         self.command("node", "exit 1")
-        node = self.root / ".local/share/llm-tools/node/bin"
+        node = self.root / ".local/share/llm-tools/node-26/bin"
         node.mkdir(parents=True)
         for name in ("node", "npm"):
             (node / name).write_text("#!/bin/bash\nexit 0\n")
