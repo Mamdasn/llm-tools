@@ -10,18 +10,19 @@ fi
 case "$target" in
   -h|--help)
     cat <<'HELP'
-Usage: bash install.sh <graphify|context-mode|graphiti|autostart|playwright|all>
+Usage: bash install.sh <graphify|context-mode|graphiti|autostart|playwright|walkthrough|all>
 
 graphify      Install uv, Python, and the pinned Graphify runtime and adapter.
 context-mode  Install Node, Context Mode, and its Codex plugin.
 graphiti      Install Graphiti, local embeddings, FalkorDB, and the startup bridge.
 autostart     Alias for graphiti; includes the canonical Bash entry point.
 playwright    Install Playwright CLI and its global Codex skill.
-all           Install all four integrations and their dependencies.
+walkthrough   Install the Walkthrough Codex skill and uv for HTML rendering.
+all           Install all five integrations and their dependencies.
 
 Run as your normal user on macOS or Linux (apt/dnf for missing OS packages).
 Downloads missing prerequisites; system packages may require sudo.
-MCP targets write codex.toml snippets; Playwright installs a skill without an MCP server.
+MCP targets write codex.toml snippets. Playwright and Walkthrough install skills directly.
 Does not edit your global Codex configuration.
 
 Optional environment variables:
@@ -29,7 +30,7 @@ Optional environment variables:
   CONTEXT_MODE_ROOT    Existing package (default: ~/.local/share/codex-context-mode/plugins/context-mode-<version>)
   GRAPHITI_ROOT       Existing checkout (default: ~/local-memory/graphiti)
   GRAPHITI_LOCAL_HOME  Launcher destination (default: ~/.local/share/graphiti-local)
-  CODEX_HOME          Codex directory for Playwright skills (default: ~/.codex)
+  CODEX_HOME          Codex directory for skills (default: ~/.codex)
   CODEX_MCP_AUTOSTART_HOME  Autostart destination (default: ~/.local/share/codex-mcp-autostart)
   GRAPHITI_MCP_PYTHON   Existing Graphiti Python runtime (default: $GRAPHITI_ROOT/mcp_server/.venv/bin/python)
   GRAPHITI_START_SCRIPT  Existing launcher (default: $GRAPHITI_LOCAL_HOME/start-local.sh)
@@ -41,7 +42,7 @@ See codex-mcp-autostart/README.md for startup and Linux user services.
 HELP
     exit 0
     ;;
-  graphify|context-mode|graphiti|autostart|playwright|all) ;;
+  graphify|context-mode|graphiti|autostart|playwright|walkthrough|all) ;;
   *) printf 'Unknown target: %s. Run: bash install.sh --help\n' "$target" >&2; exit 1 ;;
 esac
 
@@ -55,7 +56,7 @@ graphiti_dir="${GRAPHITI_LOCAL_HOME:-$HOME/.local/share/graphiti-local}"
 if [[ "$target" == autostart ]]; then target=graphiti; fi
 
 # Provision only dependencies needed by the selected target.
-if [[ "$target" == graphify || "$target" == graphiti || "$target" == all ]]; then
+if [[ "$target" == graphify || "$target" == graphiti || "$target" == walkthrough || "$target" == all ]]; then
   ensure_uv
 fi
 if [[ "$target" == playwright || "$target" == all ]]; then
@@ -138,6 +139,9 @@ fi
 if [[ "$target" == playwright || "$target" == all ]]; then
   bash "$source_dir/playwright-cli/install.sh"
 fi
-if [[ "$target" != playwright ]]; then
+if [[ "$target" == walkthrough || "$target" == all ]]; then
+  bash "$source_dir/walkthrough/install.sh"
+fi
+if [[ "$target" != playwright && "$target" != walkthrough ]]; then
   printf '\nMerge the selected snippets into ~/.codex/config.toml, then reload Codex.\n'
 fi
